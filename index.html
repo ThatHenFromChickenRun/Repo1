@@ -95,12 +95,64 @@
     text-align: center;
     padding: 4px 6px 12px;
   }
+
+  /* ── Lock screen (pocket mode) ── */
+  .titlebar { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+  .titlebar h1 { margin: 0; }
+  #lockBtn { flex: 0 0 auto; padding: 8px 14px; }
+  body.locked { overflow: hidden; overscroll-behavior: none; }
+  #lockScreen {
+    position: fixed;
+    inset: 0;
+    z-index: 9999;
+    display: none;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 22px;
+    background: #000;
+    touch-action: none;
+    overscroll-behavior: none;
+    user-select: none;
+    -webkit-user-select: none;
+    -webkit-touch-callout: none;
+  }
+  #lockScreen.on { display: flex; }
+  #lockHint { color: #2d3743; font-size: 0.95rem; }
+  #holdBtn {
+    position: relative;
+    overflow: hidden;
+    width: 150px;
+    height: 150px;
+    border-radius: 50%;
+    border: 2px solid #14472b;
+    background: #000;
+    color: #3d6b52;
+    font-weight: 600;
+    touch-action: none;
+    -webkit-tap-highlight-color: transparent;
+  }
+  #holdBtn span { position: relative; z-index: 1; }
+  #holdBtn::before {
+    content: "";
+    position: absolute;
+    left: 0; right: 0; bottom: 0;
+    height: 0;
+    background: #0d3a22;
+    transition: height 0s;
+  }
+  #holdBtn.holding::before { height: 100%; transition: height 1.5s linear; }
 </style>
 </head>
 <body>
+<div id="lockScreen" aria-hidden="true">
+  <button id="holdBtn" type="button"><span>Hold to unlock</span></button>
+  <div id="lockHint">Locked</div>
+</div>
 <div class="wrap">
-  <div>
+  <div class="titlebar">
     <h1>Live Translate</h1>
+    <button id="lockBtn" type="button">&#128274; Lock</button>
   </div>
 
   <!-- Connection & Pairing -->
@@ -593,6 +645,71 @@
   sendManualBtn.addEventListener('click', handleManualSend);
   manualInput.addEventListener('keydown', (e) => {
     if (e.key === 'Enter') handleManualSend();
+  });
+
+  // ── Lock screen (pocket mode) ─────────────────────────────────────────────
+  // Covers the page with a black screen so pocket touches can't hit anything.
+  // Listening, translating and Bluetooth keep running underneath.
+  // Unlock = press and hold the circle for 1.5 seconds.
+  const lockBtn    = document.getElementById('lockBtn');
+  const lockScreen = document.getElementById('lockScreen');
+  const holdBtn    = document.getElementById('holdBtn');
+  const HOLD_MS    = 1500;
+  let locked = false;
+  let holdTimer = null;
+  let wakeLock = null;
+
+  async function requestWake() {
+    try {
+      if ('wakeLock' in navigator) {
+        wakeLock = await navigator.wakeLock.request('screen');
+        wakeLock.addEventListener('release', () => { wakeLock = null; });
+      }
+    } catch (_) { wakeLock = null; }
+  }
+  function releaseWake() {
+    try { if (wakeLock) wakeLock.release(); } catch (_) {}
+    wakeLock = null;
+  }
+
+  function lockPage() {
+    locked = true;
+    lockScreen.classList.add('on');
+    lockScreen.setAttribute('aria-hidden', 'false');
+    document.body.classList.add('locked');
+    requestWake();
+  }
+  function unlockPage() {
+    locked = false;
+    cancelHold();
+    lockScreen.classList.remove('on');
+    lockScreen.setAttribute('aria-hidden', 'true');
+    document.body.classList.remove('locked');
+    releaseWake();
+  }
+  function startHold(e) {
+    e.preventDefault();
+    cancelHold();
+    holdBtn.classList.add('holding');
+    holdTimer = setTimeout(unlockPage, HOLD_MS);
+  }
+  function cancelHold() {
+    clearTimeout(holdTimer);
+    holdTimer = null;
+    holdBtn.classList.remove('holding');
+  }
+
+  lockBtn.addEventListener('click', lockPage);
+  holdBtn.addEventListener('pointerdown', startHold);
+  holdBtn.addEventListener('pointerup', cancelHold);
+  holdBtn.addEventListener('pointerleave', cancelHold);
+  holdBtn.addEventListener('pointercancel', cancelHold);
+  lockScreen.addEventListener('contextmenu', (e) => e.preventDefault());
+  lockScreen.addEventListener('touchmove', (e) => e.preventDefault(), { passive: false });
+
+  // The browser drops the screen wake lock when the tab is hidden; take it back.
+  document.addEventListener('visibilitychange', () => {
+    if (locked && document.visibilityState === 'visible') requestWake();
   });
 })();
 </script>
